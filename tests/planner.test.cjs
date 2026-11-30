@@ -1,0 +1,18 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('app/index.html','utf8'),script=fs.readFileSync('app/assets/planner.js','utf8'),nodes={};
+function element(){return {value:'',textContent:'',children:[],style:{},classList:{toggle(){},add(){},remove(){}},addEventListener(){},setAttribute(){},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},remove(){},get valueAsNumber(){return this.value===''?NaN:Number(this.value)},checkValidity(){return this.min===undefined||Number(this.value)>=this.min&&Number(this.value)<=this.max}}}
+for(const match of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)){assert(!nodes[match[1]],'duplicate ID');const el=element(),tag=match[0];el.value=(tag.match(/\bvalue="([^"]*)"/)||[])[1]||'';el.min=tag.includes('type="number"')?Number((tag.match(/\bmin="([^"]+)"/)||[])[1]||0):undefined;el.max=Number((tag.match(/\bmax="([^"]+)"/)||[])[1]||Infinity);nodes[match[1]]=el}
+nodes.place.value='gowanus';nodes.business.value='restaurant';nodes.radius.value='1';const storage=new Map();const ctx=vm.createContext({Intl,console,document:{getElementById:id=>{assert(nodes[id],id);return nodes[id]},querySelectorAll:()=>[],createElement:element,createElementNS:element,createTextNode:s=>s},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},URL,Blob,setTimeout,clearTimeout,AbortController});
+vm.runInContext(script,ctx);const run=code=>vm.runInContext(code,ctx);
+assert.equal(run('model'),null);
+['households','capture','visits','ticket','lease','sqft','margin','overhead'].forEach((id,i)=>nodes[id].value=String([1000,20,2,25,60,1200,65,8000][i]));run('updateModel()');
+assert.equal(run('model.revenue'),10000);assert.equal(run('model.contribution'),-7500);assert.equal(run('model.breakEven'),862);
+nodes.margin.value='0';run('updateModel()');assert.equal(run('model.breakEven'),null);nodes.capture.value='101';run('updateModel()');assert.equal(run('model'),null);nodes.capture.value='20';nodes.margin.value='65';run('updateModel()');
+nodes.priceSamples.value='12.50,13.50';run("samples('priceSamples','priceResult','')");assert(nodes.priceResult.textContent.includes('$12.50'));assert(nodes.priceResult.textContent.includes('Mean $13.00'));nodes.priceSamples.value='10,bad';assert.equal(run("samples('priceSamples','priceResult','')"),null);
+nodes.sales.value='100,120,150';run('updateGrowth()');assert(nodes.growthResult.textContent.includes('50%'));assert(nodes.growthResult.textContent.includes('25%'));
+nodes.eventName.value='Test event';nodes.eventVisitors.value='1000';nodes.eventConversion.value='5';nodes.eventTicket.value='20';nodes.eventCosts.value='300';run('updateEvent()');assert(nodes.eventResult.textContent.includes('$350'));
+nodes.asking.value='200000';nodes.cashflow.value='70000';nodes.capex.value='5000';nodes.debt.value='12000';run('updateAcquisition()');assert(nodes.acquisitionResult.textContent.includes('$53,000'));
+nodes.notes.value='Area A';run('save()');nodes.radius.value='2';run('restore()');assert.equal(nodes.notes.value,'');nodes.radius.value='1';run('restore()');assert.equal(nodes.notes.value,'Area A');
+run('activeRequest=new AbortController(); globalThis.oldRequest=activeRequest; resetArea()');assert.equal(run('oldRequest.signal.aborted'),true);assert.equal(run('area'),null);
+assert(!html.includes('function updateModel()'),'duplicated inline frontend');assert(html.includes('/assets/planner.js?v=0.3'));
+console.log('PASS: frontend initialization, scenarios, invalid inputs, price cents, growth, event and acquisition calculations, saved notes, request cancellation and single-source assets.');
